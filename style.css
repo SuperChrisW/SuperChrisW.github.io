@@ -160,6 +160,15 @@ h3{font-size:clamp(1.2rem,1.52vw,1.6rem);line-height:1.4;letter-spacing:-.014em}
  background:url(assets/botanical.webp) left center/200% 100% no-repeat;opacity:.94;
  filter:drop-shadow(2px 4px 9px #03041280)}
 .cutouts i:first-child{left:-1.8%;bottom:-1%;transform:translateY(var(--shift)) rotate(3deg)}
+/* Torn, striped paper aligned to the left 576 × 768 collage panel. */
+.cutouts i:first-child::after{
+ content:"";position:absolute;left:62.5%;top:47.66%;width:20.84%;height:18.75%;
+ clip-path:polygon(0 30%,16% 24%,19% 21%,31% 20%,36% 16%,52% 14%,56% 11%,94% 2%,100% 57%,98% 60%,100% 66%,84% 73%,78% 78%,69% 80%,65% 83%,54% 84%,46% 88%,38% 88%,24% 93%,15% 94%);
+ background:
+  repeating-linear-gradient(125deg,#214f5099 0 2.4%,transparent 2.4% 7%),
+  linear-gradient(145deg,#72ab9e99,#3e7978bb),
+  #bad3bb url(assets/paper.webp) 32.6% 60.8% / 1280% 1600% no-repeat;
+}
 .cutouts i:last-child{right:-1.4%;top:10%;background-position:right center;transform:translateY(var(--shift)) rotate(-6deg)}
 @media(max-width:780px){
  .cutouts i:first-child,.cutouts i:last-child{top:var(--center);bottom:auto;opacity:.85;width:min(var(--paper),22svh);transform:translateY(-49%)}
