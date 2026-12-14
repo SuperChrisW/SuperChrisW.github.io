@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#030615">
+<title>Liyao Wang · Computational Biology</title>
+<meta name="description" content="Liyao Wang, PhD student in computational biology at the University of Tokyo. Research interests, publications and experience in protein design and machine learning.">
+<link rel="icon" href="assets/cat.svg">
+<link rel="preload" as="image" href="assets/titanium.webp">
+<link rel="preload" as="font" type="font/ttf" href="assets/Manrope_700Bold.ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="journey.css">
+<script defer src="data.js"></script>
+<script defer src="site.js"></script>
+<script defer src="illustrations.js"></script>
+<script defer src="shaders.js"></script>
+<script defer src="scenery.js"></script>
+<script defer src="journey.js"></script>
+<script defer src="model.js"></script>
+</head>
+<body>
+<div class="stage" aria-hidden="true"><div id="metal"></div><div id="scenery"></div><div id="preview"><img src="assets/1ugh.webp" fetchpriority="high" alt=""></div><canvas id="protein"></canvas></div>
+<header>
+  <div class="wrap bar">
+    <a href="#home" aria-label="Liyao Wang"><img class="cat" width="56" height="46" alt="" src="assets/cat.svg"></a>
+    <nav id="nav">
+      <a href="#about" data-t="about">About</a>
+      <a href="#research" data-t="research">Research</a>
+      <a href="#pub" data-t="pub">Publications</a>
+      <a href="#exp" data-t="exp">Experience</a>
+      <a href="#contact" data-t="contact">Contact</a>
+    </nav>
+    <div class="language">
+      <button lang="en" data-lang="en">EN</button>
+      <button lang="zh" data-lang="zh">中</button>
+      <button lang="ja" data-lang="ja">日</button>
+    </div>
+    <button id="menu" aria-expanded="false" aria-controls="nav"><svg viewBox="0 0 24 24"><path d="M2 6h20M2 12h20M2 18h20"/></svg></button>
+  </div>
+</header>
+<aside id="journey" hidden>
+  <div class="track">
+    <div class="path"></div>
+    <div class="stops"></div>
+    <div class="traveler" tabindex="0" role="slider" aria-orientation="vertical" aria-label="Page position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="portrait"></div>
+      <span class="bubble"></span>
+    </div>
+  </div>
+</aside>
+<main>
+<section id="home" class="wrap hero">
+  <div class="model" role="img" aria-label="PDB 1UGH · UDG–UGI"></div>
+  <div class="copy">
+    <div class="role"><span data-t="role">PhD Student in Computational Biology</span> <b>@</b> <span data-t="uni">The University of Tokyo</span></div>
+    <h1 data-t="name">Liyao Wang</h1>
+    <div class="topics" data-t="topics">Computational Biology · Protein Design · Machine Learning</div>
+    <p data-t="intro">I am interested in understanding and designing proteins through the integration of machine learning, structural biology, and experimental data.</p>
+    <div class="links">
+      <a data-link="cv" href="Liyao-Wang-CV.pdf"><i data-ico="cv"></i><span data-t="cv">CV</span></a>
+      <a data-link="scholar" href="https://scholar.google.com/citations?user=KFPXEWsAAAAJ&amp;hl=zh-CN"><i data-ico="scholar"></i>Google Scholar</a>
+      <a data-link="github" href="https://github.com/SuperChrisW"><i data-ico="github"></i>GitHub</a>
+      <a data-link="email" href="mailto:liyao-wang@qq.com"><i data-ico="email"></i><span data-t="mail">Email</span></a>
+    </div>
+  </div>
+  <div class="foot">
+    <a class="scroll" href="#about"><span class="mouse"></span><span data-t="scroll">Scroll to explore</span></a>
+    <a class="key" href="https://www.rcsb.org/structure/1UGH" target="_blank" rel="noopener"><strong>PDB 1UGH</strong><span class="udg">UDG</span><span class="ugi">UGI</span></a>
+  </div>
+</section>
+<section id="about" class="section">
+  <div class="column">
+    <h2 data-t="about"></h2>
+    <p data-t="bio"></p>
+    <p data-t="structure"></p>
+    <div class="refs"><a href="https://www.rcsb.org/structure/1UGH" target="_blank" rel="noopener">PDB 1UGH</a><a href="https://doi.org/10.1021/acs.jctc.5c00175" target="_blank" rel="noopener">HDXRank</a><a data-link="orcid">ORCID</a></div>
+  </div>
+</section>
+<section id="research" class="section" aria-labelledby="vision-title">
+  <div class="column">
+    <h2 data-t="interests"></h2>
+    <div id="vision-title"></div>
+    <p id="vision-intro"></p>
+    <div id="themes"></div>
+  </div>
+</section>
+<section id="pub" class="section"><div class="column"><h2 data-t="pub"></h2><div id="papers"></div></div></section>
+<section id="exp" class="section"><div class="column"><h2 data-t="exp"></h2><div id="timeline"></div></div></section>
+<footer id="contact" class="section">
+  <div class="column">
+    <h2 data-t="contact"></h2><a data-link="email" class="email">liyao-wang@qq.com</a>
+    <div class="social"><a data-link="orcid">ORCID</a><a data-link="linkedin">LinkedIn</a><a data-link="github">GitHub</a><a data-link="scholar">Google Scholar</a></div>
+    <div class="sign">Wang Liyao · He / His</div>
+  </div>
+</footer>
+</main>
+</body>
+</html>
