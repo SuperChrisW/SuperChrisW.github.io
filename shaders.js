@@ -195,6 +195,31 @@ const ProteinShaders = {
       color=vec4(0.);
       return;
     }
+    // No boundary in view: skip the second sampler and all lens math.
+    if(boundary>1.4){
+      float blur=softness*(.45+.6*(1.-edge))*(mobile>.5?.4:1.);
+      vec4 base=sampleStyle(above,uv,scene,blur);
+      if(graphMix>0.)base=mix(base,sampleStyle(below,uv,2,blur),graphMix);
+      float light=1.-split*(.095+.18*softness);
+      float safe=smoothstep(safeWidth-.025,safeWidth+.13,edge);
+      if(scene==5)safe=smoothstep(.33,.58,edge);
+      float alpha=mix(1.,mix(.045,light,safe),split);
+      if(mobile>.5){
+        float band=smoothstep(gap.x-.025,gap.x+.062,v)*(1.-smoothstep(gap.y-.062,gap.y+.025,v));
+        alpha=mix(1.,mix(.065,.94,band),split);
+      }
+      if(scene==4)alpha*=1.-(u<.5?(mobile>.5?.27:.78*smoothstep(.38,.70,v)):.22);
+      if(heroBox.y>-.1){
+        float vertical=smoothstep(heroBox.x-.09,heroBox.x+.024,v)*(1.-smoothstep(heroBox.y-.065,heroBox.y+.1,v));
+        alpha*=1.-.89*vertical*(1.-smoothstep(heroBox.z-.08,heroBox.z+.03,u));
+      }
+      if(scene==0){
+        float side=mobile>.5?1.-smoothstep(heroBox.x-.065,heroBox.x+.024,v):smoothstep(.412,.575,u);
+        alpha*=mix(smoothstep(.028,.185,v)*side,1.,split);
+      }
+      color=base*alpha;
+      return;
+    }
     float wave=.034*sin(6.8*u-.86)+.018*cos(12.4*u)-.072*(u-.5);
     wave+=.027*sin(24.*u+boundary*4.)*edge;
     if(mobile>.5)wave*=.42;

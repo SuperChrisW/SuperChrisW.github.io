@@ -73,9 +73,12 @@ if($('#menu')){
  document.addEventListener('click',e=>{if(!e.target.closest('#menu'))menu(false)})
  document.addEventListener('keydown',e=>{if(e.key==='Escape')menu(false)})
  const nav=all('nav a')
+ let active=null
  function scrollNav(){
   $('header').classList.toggle('dark',scrollY>12)
   const here=scrollY+innerHeight>=document.documentElement.scrollHeight-3?nav.at(-1):nav.filter(x=>$(x.hash).getBoundingClientRect().top<innerHeight*.50).pop()
+  if(here===active)return
+  active=here
   nav.forEach(x=>{
     x.classList.toggle('active',here===x)
     if(here===x)x.setAttribute('aria-current','location')

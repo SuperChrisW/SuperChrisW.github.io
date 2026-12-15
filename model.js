@@ -1,5 +1,40 @@
 (() => {
   'use strict'
+  const settings={antialias:false,alpha:true,depth:false}
+  if(typeof document==='undefined'){
+    importScripts('illustrations.js','shaders.js?v=8')
+    let draw,gl
+    self.onmessage=async({data})=>{
+      try{
+        if(data.canvas){
+          gl=data.canvas.getContext('webgl2',settings)
+          if(!gl)throw Error('Worker WebGL unavailable')
+          data.canvas.addEventListener('webglcontextlost',()=>postMessage('fallback'))
+          const texture=fetch('assets/paper.webp').then(r=>r.blob()).then(b=>createImageBitmap(b))
+          const mesh=Illustrations.build(new Float32Array(data.buffer))
+          draw=webgl(gl,mesh,await texture)
+          postMessage('ready')
+          return
+        }
+        draw(data.state,data.pixels)
+        // Bound GPU work, too. A queued draw call alone does not mean a
+        // frame finished. Never wait on the scrolling thread.
+        const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0)
+        gl.flush()
+        function complete(){
+          if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED){
+            setTimeout(complete,4)
+            return
+          }
+          if(fence)gl.deleteSync(fence)
+          postMessage('painted')
+        }
+        setTimeout(complete,0)
+      }catch(error){postMessage('fallback')}
+    }
+    return
+  }
+  const script=document.currentScript.src
   let canvas=document.querySelector('#protein')
   const poster=document.querySelector('.model')
   const preview=document.querySelector('#preview img')
@@ -110,38 +145,33 @@
       heroBox,clearTop,clearBottom,safeWidth,progress,reduce,drift,tops}
   }
 
-  // Reduce only the 3D buffer on slow frames. Text, section artwork and the
-  // resting frame stay at full resolution.
   const fullPixels=2850000
-  let movingPixels=fullPixels,lastScroll=scrollY,lastTime=null
-  let restore=0,slowFrames=0,fastFrames=0
+  let lastY=scrollY,restore,moving=false,motionPixels=840000
+  let previous=0,slow=0,fast=0
   function pixelBudget(now){
-    if(scrollY!==lastScroll){
-      if(lastTime!==null){
-        const elapsed=now-lastTime
-        slowFrames=elapsed>30?slowFrames+1:0
-        fastFrames=elapsed<21?fastFrames+1:0
-        if(slowFrames>=2||elapsed>85){
-          movingPixels=Math.min(movingPixels,elapsed>85?240000:1100000)
-          slowFrames=0
+    if(lastY!==scrollY){
+      if(moving){
+        const dt=now-previous
+        slow=dt>26?slow+1:0
+        fast=dt<20?fast+1:0
+        if(slow>=2){
+          motionPixels=Math.max(220000,Math.round(motionPixels*.55))
+          slow=0
         }
       }
-      lastScroll=scrollY
-      lastTime=now
+      previous=now
+      lastY=scrollY
+      moving=true
       clearTimeout(restore)
       restore=setTimeout(()=>{
-        if(scrollY!==lastScroll)return
-        lastTime=null
-        slowFrames=0
-        if(movingPixels<fullPixels){
-          // Raise the budget between gestures if the device has recovered.
-          if(fastFrames>=18)movingPixels=Math.min(fullPixels,movingPixels*2)
-          fastFrames=0
-          schedule()
-        }
-      },160)
+        if(lastY!==scrollY)return
+        moving=false
+        if(fast>=20)motionPixels=Math.min(1250000,Math.round(motionPixels*1.3))
+        slow=fast=0
+        schedule()
+      },220)
     }
-    return lastTime===null?fullPixels:movingPixels
+    return moving?motionPixels:fullPixels
   }
   function paint(now){
     scheduled=false
@@ -165,8 +195,11 @@
       mask.setProperty('--end',(heroBox[0]+.024)*h+'px')
       mask.opacity=1-split
     }else{
-      render(state,pixelBudget(now))
-      document.documentElement.classList.add('rendered')
+      const pixels=pixelBudget(now)
+      state.dpr=devicePixelRatio
+      state.moving=moving
+      render(state,pixels)
+      if(!worker)document.documentElement.classList.add('rendered')
     }
   }
   function schedule(){
@@ -180,7 +213,8 @@
   for(const el of blocks)observer.observe(el)
   schedule()
 
-  function webgl(gl){
+  function webgl(gl,mesh,paper){
+    const canvas=gl.canvas
     function program(vs,fs){
       const program=gl.createProgram()
       for(const [type,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
@@ -219,6 +253,26 @@
       return vao
     }
     const ribbons=vertexArray(mesh.data,8,[[0,3,0],[1,3,3],[2,2,6]],mesh.indices)
+    // Join every third backbone ring while moving. Both chains retain
+    // their original profile, ends and normals. Reuse the vertex buffer.
+    const quick=[]
+    for(const chain of mesh.chains){
+      const start=chain.chain?mesh.chains[0].rings.length:0
+      const last=start+chain.rings.length-1
+      for(let j=start;j<last;j+=3){
+        const offset=16*Math.min(3,last-j)
+        for(let i=0;i<16;i++){
+          const a=16*j+i,b=16*j+(i+1)%16
+          quick.push(a,b,a+offset,b+offset,b,a+offset)
+        }
+      }
+    }
+    gl.bindVertexArray(ribbons)
+    const detail=gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING)
+    const coarse=gl.createBuffer()
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,coarse)
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(quick),gl.STATIC_DRAW)
+    gl.bindVertexArray(null)
     const grains=vertexArray(mesh.grains,6,[[0,3,0],[2,2,3],[3,1,5]])
     function texture(wrap=gl.CLAMP_TO_EDGE){
       const t=gl.createTexture()
@@ -235,12 +289,12 @@
     const depth=gl.createRenderbuffer()
     const textures=[texture(),texture()]
     const fbo=gl.createFramebuffer()
-    const plate=document.createElement('canvas')
+    const plate=typeof document==='undefined'?new OffscreenCanvas(1,1):document.createElement('canvas')
     const ctx=plate.getContext('2d')
     let W,H
     function resize(w,h){
       W=canvas.width=w;H=canvas.height=h
-      plate.width=W;plate.height=H
+
       gl.viewport(0,0,W,H)
       for(const tex of textures){
         gl.bindTexture(gl.TEXTURE_2D,tex)
@@ -255,6 +309,7 @@
     function drawLayer(phase,texture,state){
       const {w,h,pose}=state
       if(phase===2||phase===3){
+        if(plate.width!==W||plate.height!==H){plate.width=W;plate.height=H}
         ctx.setTransform(W/w,0,0,H/h,0,0)
         ctx.clearRect(0,0,w,h)
         for(const [i,chain] of mesh.chains.entries()){
@@ -290,7 +345,8 @@
       }else{
         gl.enable(gl.DEPTH_TEST)
         gl.bindVertexArray(ribbons)
-        gl.drawElements(gl.TRIANGLES,mesh.indices.length,gl.UNSIGNED_SHORT,0)
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,state.moving?coarse:detail)
+        gl.drawElements(gl.TRIANGLES,state.moving?quick.length:mesh.indices.length,gl.UNSIGNED_SHORT,0)
         gl.disable(gl.DEPTH_TEST)
       }
       gl.bindVertexArray(null)
@@ -300,10 +356,10 @@
       const {w,h,scene,boundary,graphMix,mobile,split,softness}=state
       if(!w||!h)return
       // Cap the two colour targets plus the depth and vector surfaces.
-      const d=Math.min(Math.max(mobile?2:1.55,devicePixelRatio),2,Math.sqrt(pixels/(w*h)),4096/w,4096/h)
+      const d=Math.min(Math.max(mobile?2:1.55,state.dpr),2,Math.sqrt(pixels/(w*h)),4096/w,4096/h)
       gl.activeTexture(gl.TEXTURE0)
       if(W!==Math.round(w*d)||H!==Math.round(h*d))resize(Math.round(w*d),Math.round(h*d))
-      if(!paperReady&&paper.naturalWidth&&scene>=3){
+      if(!paperReady&&paper.width&&scene>=3){
         gl.bindTexture(gl.TEXTURE_2D,stock)
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,paper)
         gl.generateMipmap(gl.TEXTURE_2D)
@@ -334,40 +390,77 @@
       gl.drawArrays(gl.TRIANGLES,0,3)
     }
   }
-  function init(){
-    lost=false
-    let gl
-    try{
-      gl=canvas.getContext('webgl2',{antialias:false,alpha:true,depth:false,powerPreference:'low-power'})
-      if(gl)render=webgl(gl)
-    }catch(error){console.warn(error)}
-    if(!render){
-      if(gl){
-        const fresh=canvas.cloneNode(false)
-        canvas.replaceWith(fresh)
-        canvas=fresh
-      }
-      render=Illustrations.fallback(canvas,mesh,paper)
-    }
-    schedule()
+  // Send at most one frame at a time. A busy worker needs only the latest
+  // viewport, never the history of scroll positions it missed.
+  let worker=null,busy=false,pending=null
+  function submit(state,pixels){
+    if(busy){pending={state,pixels};return}
+    busy=true
+    worker.postMessage({state,pixels})
   }
-  canvas.addEventListener('webglcontextlost',e=>{
-    e.preventDefault();lost=true;render=null
-    document.documentElement.classList.remove('rendered')
-  })
-  canvas.addEventListener('webglcontextrestored',init)
+  function initLocal(buffer){
+    if(worker){
+      worker.terminate()
+      worker=null
+      pending=null
+      const fresh=canvas.cloneNode(false)
+      canvas.replaceWith(fresh)
+      canvas=fresh
+    }
+    mesh=Illustrations.build(new Float32Array(buffer))
+    function init(){
+      lost=false
+      let gl
+      try{
+        gl=canvas.getContext('webgl2',settings)
+        if(gl)render=webgl(gl,mesh,paper)
+      }catch(error){console.warn(error)}
+      if(!render){
+        if(gl){
+          const fresh=canvas.cloneNode(false)
+          canvas.replaceWith(fresh)
+          canvas=fresh
+        }
+        render=Illustrations.fallback(canvas,mesh,paper)
+      }
+      schedule()
+    }
+    canvas.addEventListener('webglcontextlost',e=>{
+      e.preventDefault();lost=true;render=null
+      document.documentElement.classList.remove('rendered')
+    })
+    canvas.addEventListener('webglcontextrestored',init)
+    paper.onload=schedule
+    paper.src='assets/paper.webp'
+    init()
+  }
   async function load(){
     const res=await fetch('assets/1ugh.bin')
     if(!res.ok)throw Error('Missing structure')
-    const data=new Float32Array(await res.arrayBuffer())
-    if(data.length!==48512*8)throw Error('Incomplete mesh')
-    mesh=Illustrations.build(data)
-    init()
-    paper.onload=()=>{
-      const state=position()
-      if(state.scene===4||state.scene===3&&state.boundary<1.4)schedule()
+    const buffer=await res.arrayBuffer()
+    if(buffer.byteLength!==48512*8*4)throw Error('Incomplete mesh')
+    if(window.Worker&&canvas.transferControlToOffscreen){
+      try{
+        worker=new Worker(script)
+        const surface=canvas.transferControlToOffscreen()
+        worker.onerror=()=>{if(worker){render=null;initLocal(buffer)}}
+        worker.onmessage=({data})=>{
+          if(!worker)return
+          if(data==='fallback'){render=null;initLocal(buffer);return}
+          if(data==='ready'){canvas.dataset.renderer='worker';render=submit;schedule();return}
+          document.documentElement.classList.add('rendered')
+          busy=false
+          if(pending){
+            const next=pending
+            pending=null
+            submit(next.state,next.pixels)
+          }
+        }
+        worker.postMessage({canvas:surface,buffer},[surface])
+        return
+      }catch(error){console.warn(error)}
     }
-    paper.src='assets/paper.webp'
+    initLocal(buffer)
   }
   preview.addEventListener('load',schedule)
   load().catch(error=>console.warn(error))

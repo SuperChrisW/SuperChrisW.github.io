@@ -163,7 +163,8 @@
       section.focus({preventScroll:true})
       section.addEventListener('blur',()=>section.removeAttribute('tabindex'),{once:true})
     }
-    glide(scrollY+section.getBoundingClientRect().top)
+    stop()
+    section.scrollIntoView({behavior:'smooth',block:'start'})
   })
   function scrub(e){
     if(!drag||drag.id!==e.pointerId)return

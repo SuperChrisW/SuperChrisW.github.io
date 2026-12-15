@@ -1,10 +1,10 @@
-// Each environment is drawn once for a given viewport. Only the two sides
-// of the current lens need canvases. Scrolling changes clipping & parallax.
+// Cache the six static backdrops at a bounded pixel density.
 const Scenery=(()=>{
   const stage=document.querySelector('#scenery')
-  const layers=Array.from({length:2},()=>{
+  const layers=Array.from({length:6},()=>{
     const frame=document.createElement('div')
     frame.innerHTML='<canvas></canvas><div class="cutouts"><i></i><i></i></div>'
+    frame.hidden=true
     stage.append(frame)
     return {frame,canvas:frame.firstChild,paper:frame.lastChild}
   })
@@ -15,7 +15,7 @@ const Scenery=(()=>{
     frame.dataset.scene=n
     paper.hidden=n!==4
     const margin=mobile?.37*w:w*(1-safeWidth)/2
-    const d=Math.min(1.6,devicePixelRatio,Math.sqrt(1680000/(w*h)))
+    const d=Math.min(1.35,devicePixelRatio,Math.sqrt(980000/(w*h)))
     canvas.width=Math.round(w*d)
     canvas.height=Math.round(h*d*1.14)
     const c=canvas.getContext('2d')
@@ -196,6 +196,21 @@ const Scenery=(()=>{
     const wave=.034*sin(6.8*u-.86)+.018*cos(12.4*u)-.072*(u-.5)+.054*sin(24*u+boundary*4)*abs(u-.5)
     return boundary+wave*(mobile?.42:1)
   }
+  let lastKey=''
+  function warm(state,key){
+    if(!window.requestIdleCallback)return
+    // Prepare dust and paper outside the first scroll across a seam.
+    const queue=[1,2,3,4,5,0]
+    function next(deadline){
+      if(lastKey!==key||!queue.length)return
+      if(deadline.timeRemaining()>8){
+        const n=queue.shift(),layer=layers[n]
+        if(layer.key!==key){draw(layer,n,state);layer.key=key}
+      }
+      if(queue.length)requestIdleCallback(next)
+    }
+    requestIdleCallback(next)
+  }
   function render(state){
     const {w,h,scene,boundary,graphMix,mobile,tops,reduce,drift}=state
     if(!w||!h)return
@@ -205,14 +220,15 @@ const Scenery=(()=>{
     const active=[scene]
     if(crossing||graphMix)active.push(scene===0?2:scene+1)
     const key=[w,h,mobile,state.safeWidth].join('/')
-    for(const layer of layers)if(!active.includes(layer.n))layer.frame.hidden=true
+    if(lastKey!==key){lastKey=key;warm(state,key)}
+    for(const layer of layers)if(!layer.frame.hidden&&!active.includes(layer.n))layer.frame.hidden=true
     for(const [i,n] of active.entries()){
-      const layer=layers.find(l=>l.n===n)||layers.find(l=>!active.includes(l.n))
+      const layer=layers[n]
       if(layer.n!==n||layer.key!==key){
         draw(layer,n,state);layer.key=key
       }
       const {frame,canvas,paper}=layer
-      frame.hidden=false
+      if(frame.hidden)frame.hidden=false
       const amount=graphMix?(i?graphMix:1-graphMix):1
       frame.style.opacity=amount*(mobile&&n>1?(n===4?.86:.60):1)
       frame.style.clipPath=crossing?'polygon('+line+','+(i?'100% 100%,0 100%':'100% 0,0 0')+')':'none'
