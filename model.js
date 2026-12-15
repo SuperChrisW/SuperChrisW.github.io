@@ -110,7 +110,40 @@
       heroBox,clearTop,clearBottom,safeWidth,progress,reduce,drift,tops}
   }
 
-  function paint(){
+  // Reduce only the 3D buffer on slow frames. Text, section artwork and the
+  // resting frame stay at full resolution.
+  const fullPixels=2850000
+  let movingPixels=fullPixels,lastScroll=scrollY,lastTime=null
+  let restore=0,slowFrames=0,fastFrames=0
+  function pixelBudget(now){
+    if(scrollY!==lastScroll){
+      if(lastTime!==null){
+        const elapsed=now-lastTime
+        slowFrames=elapsed>30?slowFrames+1:0
+        fastFrames=elapsed<21?fastFrames+1:0
+        if(slowFrames>=2||elapsed>85){
+          movingPixels=Math.min(movingPixels,elapsed>85?240000:1100000)
+          slowFrames=0
+        }
+      }
+      lastScroll=scrollY
+      lastTime=now
+      clearTimeout(restore)
+      restore=setTimeout(()=>{
+        if(scrollY!==lastScroll)return
+        lastTime=null
+        slowFrames=0
+        if(movingPixels<fullPixels){
+          // Raise the budget between gestures if the device has recovered.
+          if(fastFrames>=18)movingPixels=Math.min(fullPixels,movingPixels*2)
+          fastFrames=0
+          schedule()
+        }
+      },160)
+    }
+    return lastTime===null?fullPixels:movingPixels
+  }
+  function paint(now){
     scheduled=false
     const state=position()
     Scenery.render(state)
@@ -132,7 +165,7 @@
       mask.setProperty('--end',(heroBox[0]+.024)*h+'px')
       mask.opacity=1-split
     }else{
-      render(state)
+      render(state,pixelBudget(now))
       document.documentElement.classList.add('rendered')
     }
   }
@@ -263,11 +296,11 @@
       gl.bindVertexArray(null)
       gl.bindFramebuffer(gl.FRAMEBUFFER,null)
     }
-    return state=>{
+    return (state,pixels)=>{
       const {w,h,scene,boundary,graphMix,mobile,split,softness}=state
       if(!w||!h)return
       // Cap the two colour targets plus the depth and vector surfaces.
-      const d=Math.min(Math.max(mobile?2:1.55,devicePixelRatio),2,Math.sqrt(2850000/(w*h)),4096/w,4096/h)
+      const d=Math.min(Math.max(mobile?2:1.55,devicePixelRatio),2,Math.sqrt(pixels/(w*h)),4096/w,4096/h)
       gl.activeTexture(gl.TEXTURE0)
       if(W!==Math.round(w*d)||H!==Math.round(h*d))resize(Math.round(w*d),Math.round(h*d))
       if(!paperReady&&paper.naturalWidth&&scene>=3){

@@ -61,13 +61,119 @@
     }
     handle.setAttribute('aria-valuetext',text[index]+' · '+progress+'%')
   }
-  function moveTo(p){
-    window.scrollTo({top:clamp(p)*maximum,behavior:'instant'})
+  // Animate the real document so the rail, the lens and WebGL all follow scrollY.
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+  const limit=y=>Math.max(0,Math.min(maximum,y))
+  let motion=null,raf=0,precisionUntil=0
+  function stop(){
+    if(raf)cancelAnimationFrame(raf)
+    raf=0
+    motion=null
   }
+  function write(y){
+    window.scrollTo({top:y,behavior:'instant'})
+  }
+  function tick(now){
+    raf=0
+    const m=motion
+    if(!m)return
+    // Yield if the browser or another control moved the viewport independently.
+    if(Math.abs(scrollY-m.written)>1.1){stop();return}
+    const dt=Math.max(0,now-m.time)
+    m.time=Math.max(now,m.time)
+    let done
+    if(m.wheel){
+      // Exact critically damped spring. Keep sub-pixel state across frame rates.
+      const omega=.028,offset=m.y-m.to,k=m.v+omega*offset
+      const decay=Math.exp(-omega*dt)
+      m.y=m.to+(offset+k*dt)*decay
+      m.v=(m.v-omega*k*dt)*decay
+      done=Math.abs(m.to-m.y)<.55
+    }else{
+      m.elapsed+=dt
+      const t=Math.min(1,m.elapsed/m.duration)
+      m.y=m.from+(m.to-m.from)*t*t*(3-2*t)
+      done=t>=1
+    }
+    write(done?m.to:m.y)
+    m.written=scrollY
+    if(done)motion=null
+    else raf=requestAnimationFrame(tick)
+  }
+  function glide(y,wheel=false){
+    const to=limit(y),from=scrollY
+    if(reduced.matches||Math.abs(to-from)<.55){
+      stop()
+      write(to)
+      return
+    }
+    if(wheel&&motion?.wheel&&(motion.to-from)*(to-from)>0){
+      motion.to=to
+      return
+    }
+    stop()
+    const duration=Math.min(940,180+300*Math.sqrt(Math.abs(to-from)/innerHeight))
+    motion={to,from,wheel,duration,elapsed:0,time:performance.now(),written:from,y:from,v:0}
+    raf=requestAnimationFrame(tick)
+  }
+  function onWheel(e){
+    if(drag||reduced.matches||e.defaultPrevented||!e.cancelable||
+       e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||
+       !e.deltaY||Math.abs(e.deltaX)>=Math.abs(e.deltaY)){
+      stop()
+      return
+    }
+    const mode=e.deltaMode,dy=e.deltaY,now=performance.now()
+    // Let a precision gesture keep its native momentum, even at peak speed.
+    if(!mode&&(Math.abs(dy)<40||e.deltaX||(!Number.isInteger(dy)&&Math.abs(dy)<80)))
+      precisionUntil=now+180
+    if((!mode&&now<precisionUntil)||e.target.closest?.('textarea,select,[contenteditable],header.open')){
+      stop()
+      return
+    }
+    const delta=dy*(mode===1?32:mode===2?innerHeight:1)
+    // A reversal cancels untravelled distance instead of fighting the pointer.
+    if(motion?.keyboard||motion?.wheel&&(motion.to-scrollY)*delta<0)stop()
+    const base=motion?.wheel?motion.to:scrollY
+    const to=limit(base+delta)
+    if(!motion&&to===scrollY)return
+    e.preventDefault()
+    glide(to,true)
+  }
+  window.addEventListener('wheel',onWheel,{passive:false})
+  for(const name of ['pointerdown','touchstart','popstate','hashchange',
+                     'pagehide','layoutchange','resize']){
+    window.addEventListener(name,stop,{capture:true,passive:true})
+  }
+  window.addEventListener('keydown',e=>{
+    if(!e.defaultPrevented)stop()
+  })
+  document.addEventListener('visibilitychange',stop)
+  reduced.addEventListener('change',stop)
+  document.addEventListener('click',e=>{
+    if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||reduced.matches)return
+    const a=e.target.closest('a[href^="#"]')
+    if(!a||a.target||a.hasAttribute('download'))return
+    const section=scenes.find(s=>'#'+s.id===a.hash)
+    if(!section)return
+    e.preventDefault()
+    if(location.hash!==a.hash)history.pushState(null,'',a.hash)
+    if(e.detail===0){
+      section.setAttribute('tabindex','-1')
+      section.focus({preventScroll:true})
+      section.addEventListener('blur',()=>section.removeAttribute('tabindex'),{once:true})
+    }
+    glide(scrollY+section.getBoundingClientRect().top)
+  })
   function scrub(e){
     if(!drag||drag.id!==e.pointerId)return
     const bounds=track.getBoundingClientRect()
-    moveTo((e.clientY-bounds.top-drag.dy)/bounds.height)
+    const y=clamp((e.clientY-bounds.top-drag.dy)/bounds.height)*maximum
+    if(e.type==='pointerdown'&&!handle.contains(e.target))glide(y)
+    else{
+      stop()
+      write(y)
+    }
   }
   track.addEventListener('pointerdown',e=>{
     if(e.target.closest('a')||!e.isPrimary||e.button!==0)return
@@ -83,12 +189,14 @@
   track.addEventListener('lostpointercapture',release)
   track.addEventListener('pointercancel',release)
   handle.addEventListener('keydown',e=>{
-    const p=scrollY/maximum
+    if(motion?.key!==e.key)stop()
+    const p=(motion?.keyboard?motion.to:scrollY)/maximum
     const keys={ArrowDown:p+.02,ArrowRight:p+.02,ArrowUp:p-.02,ArrowLeft:p-.02,
       Home:0,End:1,PageDown:stops.find(x=>x>p+.002)??1,PageUp:[...stops].reverse().find(x=>x<p-.002)??0}
     if(!Object.hasOwn(keys,e.key))return
     e.preventDefault()
-    moveTo(keys[e.key])
+    glide(keys[e.key]*maximum,e.key.startsWith('Arrow'))
+    if(motion){motion.keyboard=true;motion.key=e.key}
   })
   rail.hidden=false
   measure()
