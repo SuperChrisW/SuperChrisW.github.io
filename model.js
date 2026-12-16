@@ -16,7 +16,7 @@
           postMessage('ready')
           return
         }
-        draw(data.state,data.pixels)
+        draw(data.state)
         // Bound GPU work, too. A queued draw call alone does not mean a
         // frame finished. Never wait on the scrolling thread.
         const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0)
@@ -145,35 +145,8 @@
       heroBox,clearTop,clearBottom,safeWidth,progress,reduce,drift,tops}
   }
 
-  const fullPixels=2850000
-  let lastY=scrollY,restore,moving=false,motionPixels=840000
-  let previous=0,slow=0,fast=0
-  function pixelBudget(now){
-    if(lastY!==scrollY){
-      if(moving){
-        const dt=now-previous
-        slow=dt>26?slow+1:0
-        fast=dt<20?fast+1:0
-        if(slow>=2){
-          motionPixels=Math.max(220000,Math.round(motionPixels*.55))
-          slow=0
-        }
-      }
-      previous=now
-      lastY=scrollY
-      moving=true
-      clearTimeout(restore)
-      restore=setTimeout(()=>{
-        if(lastY!==scrollY)return
-        moving=false
-        if(fast>=20)motionPixels=Math.min(1250000,Math.round(motionPixels*1.3))
-        slow=fast=0
-        schedule()
-      },220)
-    }
-    return moving?motionPixels:fullPixels
-  }
-  function paint(now){
+  // Keep the same framebuffer and full ribbon topology throughout a scroll.
+  function paint(){
     scheduled=false
     const state=position()
     Scenery.render(state)
@@ -195,10 +168,8 @@
       mask.setProperty('--end',(heroBox[0]+.024)*h+'px')
       mask.opacity=1-split
     }else{
-      const pixels=pixelBudget(now)
       state.dpr=devicePixelRatio
-      state.moving=moving
-      render(state,pixels)
+      render(state)
       if(!worker)document.documentElement.classList.add('rendered')
     }
   }
@@ -253,26 +224,6 @@
       return vao
     }
     const ribbons=vertexArray(mesh.data,8,[[0,3,0],[1,3,3],[2,2,6]],mesh.indices)
-    // Join every third backbone ring while moving. Both chains retain
-    // their original profile, ends and normals. Reuse the vertex buffer.
-    const quick=[]
-    for(const chain of mesh.chains){
-      const start=chain.chain?mesh.chains[0].rings.length:0
-      const last=start+chain.rings.length-1
-      for(let j=start;j<last;j+=3){
-        const offset=16*Math.min(3,last-j)
-        for(let i=0;i<16;i++){
-          const a=16*j+i,b=16*j+(i+1)%16
-          quick.push(a,b,a+offset,b+offset,b,a+offset)
-        }
-      }
-    }
-    gl.bindVertexArray(ribbons)
-    const detail=gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING)
-    const coarse=gl.createBuffer()
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,coarse)
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(quick),gl.STATIC_DRAW)
-    gl.bindVertexArray(null)
     const grains=vertexArray(mesh.grains,6,[[0,3,0],[2,2,3],[3,1,5]])
     function texture(wrap=gl.CLAMP_TO_EDGE){
       const t=gl.createTexture()
@@ -345,18 +296,17 @@
       }else{
         gl.enable(gl.DEPTH_TEST)
         gl.bindVertexArray(ribbons)
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,state.moving?coarse:detail)
-        gl.drawElements(gl.TRIANGLES,state.moving?quick.length:mesh.indices.length,gl.UNSIGNED_SHORT,0)
+        gl.drawElements(gl.TRIANGLES,mesh.indices.length,gl.UNSIGNED_SHORT,0)
         gl.disable(gl.DEPTH_TEST)
       }
       gl.bindVertexArray(null)
       gl.bindFramebuffer(gl.FRAMEBUFFER,null)
     }
-    return (state,pixels)=>{
+    return (state)=>{
       const {w,h,scene,boundary,graphMix,mobile,split,softness}=state
       if(!w||!h)return
       // Cap the two colour targets plus the depth and vector surfaces.
-      const d=Math.min(Math.max(mobile?2:1.55,state.dpr),2,Math.sqrt(pixels/(w*h)),4096/w,4096/h)
+      const d=Math.min(Math.max(mobile?2:1.55,state.dpr),2,Math.sqrt(2850000/(w*h)),4096/w,4096/h)
       gl.activeTexture(gl.TEXTURE0)
       if(W!==Math.round(w*d)||H!==Math.round(h*d))resize(Math.round(w*d),Math.round(h*d))
       if(!paperReady&&paper.width&&scene>=3){
@@ -393,10 +343,10 @@
   // Send at most one frame at a time. A busy worker needs only the latest
   // viewport, never the history of scroll positions it missed.
   let worker=null,busy=false,pending=null
-  function submit(state,pixels){
-    if(busy){pending={state,pixels};return}
+  function submit(state){
+    if(busy){pending=state;return}
     busy=true
-    worker.postMessage({state,pixels})
+    worker.postMessage({state})
   }
   function initLocal(buffer){
     if(worker){
@@ -453,7 +403,7 @@
           if(pending){
             const next=pending
             pending=null
-            submit(next.state,next.pixels)
+            submit(next)
           }
         }
         worker.postMessage({canvas:surface,buffer},[surface])

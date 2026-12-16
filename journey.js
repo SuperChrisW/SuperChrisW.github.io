@@ -18,7 +18,7 @@
   const titles={
     en:['Home','Page position'],zh:['首页','页面进度'],ja:['ホーム','ページ内の位置']
   }
-  let stops=[],arrivals=[],maximum=1,frame=-1,drag=null,pending=false
+  let seams=[],stops=[],arrivals=[],maximum=1,frame=-1,drag=null,pending=false
   let text=[]
   function measure(){
     const [home,description]=titles[document.documentElement.lang.split('-')[0]]||titles.en
@@ -26,6 +26,11 @@
     handle.setAttribute('aria-label',description)
     maximum=Math.max(1,document.documentElement.scrollHeight-innerHeight)
     const offsets=scenes.map(s=>s.getBoundingClientRect().top+scrollY)
+    // Only the final viewport of each chapter crosses into the next.
+    // Preserve every preceding pixel for reading long chapters.
+    seams=offsets.slice(1).map((top,i)=>({
+      low:Math.max(offsets[i],top-innerHeight),high:Math.min(top,maximum)
+    }))
     arrivals=offsets.map(y=>(y-innerHeight*.50)/maximum)
     stops=offsets.map((y,i)=>i===scenes.length-1?1:clamp(y/maximum))
     items.forEach((a,i)=>{
@@ -64,8 +69,14 @@
   // Animate the real document so the rail, the lens and WebGL all follow scrollY.
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
   const limit=y=>Math.max(0,Math.min(maximum,y))
-  let motion=null,raf=0,precisionUntil=0
+  let motion=null,raf=0,pull=null,releaseTimer=0,locked=0,returnTo=0,lastInput=0
   function stop(){
+    clearTimeout(releaseTimer)
+    pull=null
+    locked=0
+    cancelMotion()
+  }
+  function cancelMotion(){
     if(raf)cancelAnimationFrame(raf)
     raf=0
     motion=null
@@ -100,10 +111,10 @@
     if(done)motion=null
     else raf=requestAnimationFrame(tick)
   }
-  function glide(y,wheel=false){
+  function glide(y,wheel=false,ms=0){
     const to=limit(y),from=scrollY
     if(reduced.matches||Math.abs(to-from)<.55){
-      stop()
+      cancelMotion()
       write(to)
       return
     }
@@ -111,34 +122,73 @@
       motion.to=to
       return
     }
-    stop()
-    const duration=Math.min(940,180+300*Math.sqrt(Math.abs(to-from)/innerHeight))
+    cancelMotion()
+    const duration=ms||Math.min(940,180+300*Math.sqrt(Math.abs(to-from)/innerHeight))
     motion={to,from,wheel,duration,elapsed:0,time:performance.now(),written:from,y:from,v:0}
     raf=requestAnimationFrame(tick)
+  }
+  function settle(to,dir){
+    if(pull)returnTo=pull.origin
+    clearTimeout(releaseTimer)
+    pull=null
+    locked=dir
+    const duration=dir?440:210
+    glide(to,false,duration)
+    // A throttled animation frame must not leave a half-visible chapter.
+    const snap=motion
+    if(snap)releaseTimer=setTimeout(()=>{
+      if(motion!==snap||Math.abs(scrollY-snap.written)>1.1)return
+      cancelMotion()
+      write(snap.to)
+    },duration+40)
   }
   function onWheel(e){
     if(drag||reduced.matches||e.defaultPrevented||!e.cancelable||
        e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||
-       !e.deltaY||Math.abs(e.deltaX)>=Math.abs(e.deltaY)){
-      stop()
+       !e.deltaY||Math.abs(e.deltaX)>=Math.abs(e.deltaY)||
+       e.target.closest?.('textarea,select,[contenteditable],header.open')){
+      if(!e.cancelable&&e.deltaY)stop()
       return
     }
-    const mode=e.deltaMode,dy=e.deltaY,now=performance.now()
-    // Let a precision gesture keep its native momentum, even at peak speed.
-    if(!mode&&(Math.abs(dy)<40||e.deltaX||(!Number.isInteger(dy)&&Math.abs(dy)<80)))
-      precisionUntil=now+180
-    if((!mode&&now<precisionUntil)||e.target.closest?.('textarea,select,[contenteditable],header.open')){
-      stop()
-      return
-    }
-    const delta=dy*(mode===1?32:mode===2?innerHeight:1)
-    // A reversal cancels untravelled distance instead of fighting the pointer.
-    if(motion?.keyboard||motion?.wheel&&(motion.to-scrollY)*delta<0)stop()
-    const base=motion?.wheel?motion.to:scrollY
-    const to=limit(base+delta)
-    if(!motion&&to===scrollY)return
+    const mode=e.deltaMode,delta=e.deltaY*(mode===1?32:mode===2?innerHeight:1)
+    const dir=Math.sign(delta),now=performance.now(),pause=now-lastInput
+    lastInput=now
     e.preventDefault()
-    glide(to,true)
+    // Consume the tail of a single flick without skipping a chapter.
+    if(locked && (motion||pause<145)){
+      if(dir===locked)return
+      if(motion){const back=returnTo;returnTo=motion.to;settle(back,dir);return}
+    }
+    locked=0
+    if(motion?.keyboard)stop()
+    if(pull && dir!==pull.dir){
+      settle(pull.origin,0)
+      return
+    }
+    if(!pull){
+      const base=motion?.wheel&&(motion.to-scrollY)*dir>0?motion.to:scrollY
+      const target=limit(base+delta)
+      const seam=seams.find(({low,high})=>dir>0
+        ? base<high-.6 && target>low
+        : base>low+.6 && target<high)
+      if(!seam){glide(target,true);return}
+      const origin=dir>0?seam.low:seam.high
+      const dest=dir>0?seam.high:seam.low
+      const span=Math.abs(dest-origin)
+      const threshold=Math.min(190,Math.max(112,span*.17))
+      const entered=Math.max(0,(base-origin)*dir)
+      pull={origin,dest,dir,threshold,entered,
+        distance:Math.min(0,(base-origin)*dir)}
+    }
+    const p=pull
+    p.distance+=Math.abs(delta)
+    const t=Math.min(1,p.distance/p.threshold+p.entered/Math.abs(p.dest-p.origin))
+    if(t>=1){settle(p.dest,dir);return}
+    // Diminishing travel as tension builds. Release below threshold springs back.
+    const travel=p.entered+Math.min(p.threshold*.62,Math.abs(p.dest-p.origin)-p.entered)*(2*t-t*t)
+    glide(p.origin+dir*travel,true)
+    clearTimeout(releaseTimer)
+    releaseTimer=setTimeout(()=>settle(p.origin,0),180)
   }
   window.addEventListener('wheel',onWheel,{passive:false})
   for(const name of ['pointerdown','touchstart','popstate','hashchange',
