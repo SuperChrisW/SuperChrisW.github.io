@@ -144,7 +144,7 @@ const ProteinShaders = {
   out vec4 color;
   uniform sampler2D above,below;
   uniform vec2 size;
-  uniform float boundary, split, softness, graphMix, mobile, safeWidth;
+  uniform float boundary, split, softness, mobile, safeWidth;
   uniform vec3 heroBox;
   uniform vec2 gap;
   uniform int scene;
@@ -199,7 +199,6 @@ const ProteinShaders = {
     if(boundary>1.4){
       float blur=softness*(.45+.6*(1.-edge))*(mobile>.5?.4:1.);
       vec4 base=sampleStyle(above,uv,scene,blur);
-      if(graphMix>0.)base=mix(base,sampleStyle(below,uv,2,blur),graphMix);
       float light=1.-split*(.095+.18*softness);
       float safe=smoothstep(safeWidth-.025,safeWidth+.13,edge);
       if(scene==5)safe=smoothstep(.33,.58,edge);
@@ -243,9 +242,6 @@ const ProteinShaders = {
       vec4 incoming=refractStyle(below,p,scene+1,blur,fringe);
       surf+=(1.-level)*incoming;
     }
-    // In the first passage the glass fold crosses directly to a graph.
-    // The graph diffuses into the point field as the About section settles.
-    if(graphMix>0.)surf=mix(surf,sampleStyle(below,uv,2,blur),graphMix);
     float light=1.-split*(.095+.18*softness);
     float safe=smoothstep(safeWidth-.025,safeWidth+.13,edge);
     if(scene>=4)safe=mix(safe,smoothstep(.33,.58,edge),scene==5?1.:1.-level);

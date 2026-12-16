@@ -216,7 +216,7 @@ const Illustrations = (() => {
       ctx.globalCompositeOperation='source-over'
     }
     return state=>{
-      const {w,h,mobile,split,boundary,graphMix,scene,safeWidth,heroBox}=state
+      const {w,h,mobile,split,boundary,scene,safeWidth,heroBox}=state
       const d=Math.min(1.4,devicePixelRatio)
       if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){
         canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)
@@ -234,15 +234,14 @@ const Illustrations = (() => {
           const clip=new Path2D(seam)
           clip.lineTo(w,i*h);clip.lineTo(0,i*h);clip.closePath()
           ctx.save();ctx.clip(clip)
-          draw(i?(scene===0?2:scene+1):scene,state)
+          draw(i?(scene+1):scene,state)
           ctx.restore()
         }
         ctx.save()
         ctx.strokeStyle='#c4eeff';ctx.shadowBlur=12;ctx.shadowColor='#79aeff';ctx.lineWidth=1.4
         ctx.stroke(seam);ctx.restore()
       }else{
-        ctx.globalAlpha*=1-graphMix;draw(scene,state)
-        if(graphMix){ctx.globalAlpha=graphMix;draw(2,state)}
+        draw(scene,state)
       }
       if(split<1){
         ctx.globalAlpha=1-split

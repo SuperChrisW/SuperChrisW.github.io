@@ -25,7 +25,7 @@
     text=[home,...scenes.slice(1).map(section=>section.querySelector('h2').textContent)]
     handle.setAttribute('aria-label',description)
     maximum=Math.max(1,document.documentElement.scrollHeight-innerHeight)
-    const offsets=scenes.map(s=>s.getBoundingClientRect().top+scrollY)
+    const offsets=scenes.map(s=>Math.round(s.getBoundingClientRect().top+scrollY))
     // Only the final viewport of each chapter crosses into the next.
     // Preserve every preceding pixel for reading long chapters.
     seams=offsets.slice(1).map((top,i)=>({
@@ -69,7 +69,7 @@
   // Animate the real document so the rail, the lens and WebGL all follow scrollY.
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
   const limit=y=>Math.max(0,Math.min(maximum,y))
-  let motion=null,raf=0,pull=null,releaseTimer=0,locked=0,returnTo=0,lastInput=0
+  let motion=null,raf=0,pull=null,releaseTimer=0,locked=0,returnTo=0,lockUntil=0
   function stop(){
     clearTimeout(releaseTimer)
     pull=null
@@ -132,6 +132,7 @@
     clearTimeout(releaseTimer)
     pull=null
     locked=dir
+    lockUntil=performance.now()+540
     const duration=dir?440:210
     glide(to,false,duration)
     // A throttled animation frame must not leave a half-visible chapter.
@@ -151,11 +152,10 @@
       return
     }
     const mode=e.deltaMode,delta=e.deltaY*(mode===1?32:mode===2?innerHeight:1)
-    const dir=Math.sign(delta),now=performance.now(),pause=now-lastInput
-    lastInput=now
+    const dir=Math.sign(delta),now=performance.now()
     e.preventDefault()
-    // Consume the tail of a single flick without skipping a chapter.
-    if(locked && (motion||pause<145)){
+    // A fixed deadline prevents a continuous wheel stream renewing its own lock.
+    if(locked && (motion||now<lockUntil)){
       if(dir===locked)return
       if(motion){const back=returnTo;returnTo=motion.to;settle(back,dir);return}
     }
@@ -175,7 +175,10 @@
       const origin=dir>0?seam.low:seam.high
       const dest=dir>0?seam.high:seam.low
       const span=Math.abs(dest-origin)
-      const threshold=Math.min(190,Math.max(112,span*.17))
+      // Keep the original pull on the first two transitions. Near the
+      // publication list and timeline a standard wheel step should turn a page.
+      const later=seams.indexOf(seam)>=2
+      const threshold=later?Math.min(90,Math.max(56,span*.10)):Math.min(190,Math.max(112,span*.17))
       const entered=Math.max(0,(base-origin)*dir)
       pull={origin,dest,dir,threshold,entered,
         distance:Math.min(0,(base-origin)*dir)}

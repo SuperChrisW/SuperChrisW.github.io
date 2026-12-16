@@ -212,13 +212,13 @@ const Scenery=(()=>{
     requestIdleCallback(next)
   }
   function render(state){
-    const {w,h,scene,boundary,graphMix,mobile,tops,reduce,drift}=state
+    const {w,h,scene,boundary,mobile,tops,reduce,drift}=state
     if(!w||!h)return
     const crossing=boundary<1.4
     const line=crossing?Array.from({length:65},(_,i)=>
       (100*i/64)+'% '+(100*seam(i/64,boundary,mobile)).toFixed(3)+'%').join(','):''
     const active=[scene]
-    if(crossing||graphMix)active.push(scene===0?2:scene+1)
+    if(crossing)active.push(scene+1)
     const key=[w,h,mobile,state.safeWidth].join('/')
     if(lastKey!==key){lastKey=key;warm(state,key)}
     for(const layer of layers)if(!layer.frame.hidden&&!active.includes(layer.n))layer.frame.hidden=true
@@ -229,8 +229,7 @@ const Scenery=(()=>{
       }
       const {frame,canvas,paper}=layer
       if(frame.hidden)frame.hidden=false
-      const amount=graphMix?(i?graphMix:1-graphMix):1
-      frame.style.opacity=amount*(mobile&&n>1?(n===4?.86:.60):1)
+      frame.style.opacity=(mobile&&n>1?(n===4?.86:.60):1)
       frame.style.clipPath=crossing?'polygon('+line+','+(i?'100% 100%,0 100%':'100% 0,0 0')+')':'none'
       const shift=reduce?0:Math.tanh(n?tops[n-1]:-drift)
       canvas.style.transform='translateY('+Math.round(h*shift*.056)+'px)'

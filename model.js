@@ -2,7 +2,7 @@
   'use strict'
   const settings={antialias:false,alpha:true,depth:false}
   if(typeof document==='undefined'){
-    importScripts('illustrations.js','shaders.js?v=8')
+    importScripts('illustrations.js?v=10','shaders.js?v=10')
     let draw,gl
     self.onmessage=async({data})=>{
       try{
@@ -63,7 +63,7 @@
     const rects=columns.map(el=>el.getBoundingClientRect())
     const safeWidth=rects[0].width/w
     const heroBox=[content.top/h,content.bottom/h,content.right/w]
-    let scene=0, boundary=2, graphMix=0, split=smooth((progress-.083)/.372)
+    let scene=0, boundary=2, split=smooth((progress-.083)/.372)
     // On phones wait until the next gap has entered before sweeping the lens.
     const enterLens=mobile?.72:.89,exitLens=mobile?.23:.11
     for(let i=0;i<tops.length;i++){
@@ -74,7 +74,6 @@
       }else if(i===0){
         if(t<.235){
           scene=1
-          graphMix=1-smooth((.235-t)/.19)
         }else if(t<.765){
           boundary=1.23-(.765-t)*1.46/.53
         }
@@ -141,7 +140,7 @@
         a:turn,scale:lerp(heroScale,scale,split)
       }
     })
-    return {w,h,mobile,scene,boundary,graphMix,pose,softness,split,
+    return {w,h,mobile,scene,boundary,pose,softness,split,
       heroBox,clearTop,clearBottom,safeWidth,progress,reduce,drift,tops}
   }
 
@@ -303,7 +302,7 @@
       gl.bindFramebuffer(gl.FRAMEBUFFER,null)
     }
     return (state)=>{
-      const {w,h,scene,boundary,graphMix,mobile,split,softness}=state
+      const {w,h,scene,boundary,mobile,split,softness}=state
       if(!w||!h)return
       // Cap the two colour targets plus the depth and vector surfaces.
       const d=Math.min(Math.max(mobile?2:1.55,state.dpr),2,Math.sqrt(2850000/(w*h)),4096/w,4096/h)
@@ -319,7 +318,7 @@
       // Reuse the second target for the far layer before the crossing pass.
       if(scene===0)drawLayer(6,textures[1],state)
       drawLayer(scene,textures[0],state)
-      if(boundary<1.4||graphMix>0)drawLayer(scene===0?2:scene+1,textures[1],state)
+      if(boundary<1.4)drawLayer(scene+1,textures[1],state)
       gl.useProgram(fx.program)
       gl.uniform2f(fx.size,w,h)
       gl.uniform1i(fx.scene,scene)
@@ -330,7 +329,6 @@
       gl.uniform3fv(fx.heroBox,state.heroBox)
       gl.uniform2f(fx.gap,state.clearTop,state.clearBottom)
       gl.uniform1f(fx.boundary,boundary)
-      gl.uniform1f(fx.graphMix,graphMix)
       gl.uniform1i(fx.above,0)
       gl.uniform1i(fx.below,1)
       for(let i=0;i<2;i++){
